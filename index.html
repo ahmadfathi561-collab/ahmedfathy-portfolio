@@ -576,6 +576,81 @@
     document.querySelectorAll('[data-i18n]').forEach(el=>enTranslations[el.dataset.i18n]=el.textContent);
     document.querySelectorAll('[data-i18n-html]').forEach(el=>enTranslations[el.dataset.i18nHtml]=el.innerHTML);
     let currentLang=localStorage.getItem('portfolio-language')||((navigator.language||'').toLowerCase().startsWith('ar')?'ar':'en');
+    // Privacy-safe first-party portfolio analytics.
+    // Anonymous IDs only; no IP, form values, names, emails or query strings.
+    const ANALYTICS_SUPABASE_URL='https://canlstooqhtrcdmevmjv.supabase.co';
+    const ANALYTICS_SUPABASE_ANON_KEY='sb_publishable_aD3ftQjn9_XzPSSSoCW1Fw_j3HVcH8e';
+    const analyticsEnabled=!!ANALYTICS_SUPABASE_URL && !ANALYTICS_SUPABASE_URL.includes('__') &&
+      (new URLSearchParams(location.search).get('analytics_test')==='1' ||
+       !['localhost','127.0.0.1',''].includes(location.hostname));
+    function analyticsUuid(){
+      if(window.crypto&&crypto.randomUUID)return crypto.randomUUID();
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{
+        const r=Math.random()*16|0,v=c==='x'?r:(r&0x3|0x8);return v.toString(16);
+      });
+    }
+    function analyticsStored(storage,key){
+      try{let value=storage.getItem(key);if(!value){value=analyticsUuid();storage.setItem(key,value)}return value}
+      catch(e){return analyticsUuid()}
+    }
+    const analyticsVisitorId=analyticsStored(localStorage,'portfolio-analytics-visitor');
+    const analyticsSessionId=analyticsStored(sessionStorage,'portfolio-analytics-session');
+    const analyticsParams=new URLSearchParams(location.search);
+    let analyticsReferrerHost='';
+    try{analyticsReferrerHost=document.referrer?new URL(document.referrer).hostname:''}catch(e){}
+    const analyticsDevice=/iPad|Tablet/i.test(navigator.userAgent)?'tablet':/Mobi|Android|iPhone/i.test(navigator.userAgent)?'mobile':'desktop';
+    function trackPortfolioEvent(eventType,eventName,options={}){
+      if(!analyticsEnabled)return;
+      const payload={
+        p_visitor_id:analyticsVisitorId,
+        p_session_id:analyticsSessionId,
+        p_event_type:eventType,
+        p_event_name:eventName,
+        p_project_key:options.projectKey||null,
+        p_section_id:options.sectionId||null,
+        p_element_label:options.label||null,
+        p_target_host:options.targetHost||null,
+        p_target_path:options.targetPath||null,
+        p_referrer_host:analyticsReferrerHost||null,
+        p_utm_source:analyticsParams.get('utm_source'),
+        p_utm_medium:analyticsParams.get('utm_medium'),
+        p_utm_campaign:analyticsParams.get('utm_campaign'),
+        p_device_type:analyticsDevice,
+        p_language:currentLang,
+        p_viewport_width:window.innerWidth||null
+      };
+      fetch(ANALYTICS_SUPABASE_URL+'/rest/v1/rpc/track_portfolio_event',{
+        method:'POST',
+        headers:{'apikey':ANALYTICS_SUPABASE_ANON_KEY,'Authorization':'Bearer '+ANALYTICS_SUPABASE_ANON_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify(payload),keepalive:true
+      }).catch(()=>{});
+    }
+    document.addEventListener('click',event=>{
+      const el=event.target.closest&&event.target.closest('a,button,[role="button"]');
+      if(!el||el.dataset.openProject)return;
+      const label=(el.getAttribute('aria-label')||el.innerText||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,100);
+      let targetHost=null,targetPath=null;
+      if(el.href){try{const url=new URL(el.href,location.href);targetHost=url.hostname;targetPath=url.pathname}catch(e){}}
+      if(el.id==='modalLink'&&currentModalKey){
+        trackPortfolioEvent('project_live_click','project_live_click',{projectKey:currentModalKey,label:projects[currentModalKey].title,targetHost,targetPath});return;
+      }
+      if(el.id==='showcaseLink'){
+        const key=showcaseOrder[showcaseIndex];
+        trackPortfolioEvent('project_live_click','showcase_live_click',{projectKey:key,label:projects[key].title,targetHost,targetPath});return;
+      }
+      const card=el.closest&&el.closest('[data-project]');
+      if(card&&el.href&&targetHost&&targetHost!==location.hostname){
+        const key=card.dataset.project;
+        trackPortfolioEvent('project_live_click','project_card_live_click',{projectKey:key,label:projects[key]?.title||label,targetHost,targetPath});return;
+      }
+      const href=el.href||'';
+      const contactName=href.includes('airtable.com')?'project_brief':href.includes('wa.me')?'whatsapp':href.startsWith('mailto:')?'email':href.includes('facebook.com')?'facebook':null;
+      if(contactName){trackPortfolioEvent('contact_click',contactName,{label:contactName,targetHost,targetPath});return}
+      if(el.classList.contains('filter-btn')){trackPortfolioEvent('click','project_filter',{label:el.dataset.filter,targetHost,targetPath});return}
+      if(el.id==='languageToggle'||el.id==='languageToggleMobile'){trackPortfolioEvent('click','language_toggle',{label:currentLang==='ar'?'en':'ar'});return}
+      if(el.id==='themeToggle'){trackPortfolioEvent('click','theme_toggle',{label:document.documentElement.dataset.theme});return}
+      if(label)trackPortfolioEvent('click','portfolio_click',{label,targetHost,targetPath});
+    },true);
     const projects = {
       aroma:{title:'Aroma & Velvet',category:'New · Restaurant OS',address:'aroma-velvet.amd951753795.workers.dev',image:'var(--img-aroma)',link:'https://aroma-velvet.amd951753795.workers.dev/',short:'QR ordering, kitchen flow, cashier billing, and one elegant operations hub.',text:'A complete restaurant and café management system built as a polished live demo. Guests scan a table QR code and order from their phones; the kitchen receives items by station, the waiter follows ready orders, and the cashier manages bills, split payments, receipts, and shifts from one admin hub.',features:['QR menu and table sessions','Live kitchen display by station','Waiter-ready order flow','Cashier, split bills and receipts','Tables, menu and QR management','Arabic RTL and English LTR'],tags:['Supabase','Realtime','SaaS Ready','Hospitality']},
       tohammy:{title:'El Tohammy Pro',category:'Business System',address:'ahmadfathi561-collab.github.io/El_Tohammy1',image:'var(--img-tohammy)',link:'https://ahmadfathi561-collab.github.io/El_Tohammy1/',short:'Motorcycle showroom inventory, sales, installments, and finance in one dashboard.',text:'A customized administrative and accounting management system for a motorcycle showroom, designed to organize inventory, sales, installments, and financial activity in a clear operational dashboard.',features:['Inventory organization','Sales workflow','Installment tracking','Financial activity overview'],tags:['Dashboard','Inventory','Accounting']},
@@ -633,7 +708,7 @@
       document.querySelectorAll('[data-i18n-html]').forEach(el=>{if(dict[el.dataset.i18nHtml]!==undefined)el.innerHTML=dict[el.dataset.i18nHtml]});
       ['languageToggle','languageToggleMobile'].forEach(id=>{const btn=document.getElementById(id);if(btn){btn.textContent=currentLang==='ar'?'EN':'العربية';btn.setAttribute('aria-label',currentLang==='ar'?'Switch to English':'التبديل إلى العربية')}});
       showProject(showcaseIndex);
-      if(currentModalKey&&document.getElementById('projectModal').classList.contains('open'))openProject(currentModalKey);
+      if(currentModalKey&&document.getElementById('projectModal').classList.contains('open'))openProject(currentModalKey,false);
     }
     ['languageToggle','languageToggleMobile'].forEach(id=>document.getElementById(id)?.addEventListener('click',()=>applyLanguage(currentLang==='ar'?'en':'ar')));
     const root=document.documentElement, themeToggle=document.getElementById('themeToggle'), metaTheme=document.getElementById('metaThemeColor');
@@ -656,8 +731,9 @@
     }));
 
     const modal=document.getElementById('projectModal');let currentModalKey=null;
-    function openProject(key){
+    function openProject(key,shouldTrack=true){
       const project=localizedProject(key);if(!project)return;currentModalKey=key;
+      if(shouldTrack)trackPortfolioEvent('project_open','project_quick_view',{projectKey:key,label:projects[key].title});
       document.getElementById('modalMedia').style.backgroundImage=project.image;
       document.getElementById('modalCategory').textContent=project.category;
       document.getElementById('modalTitle').textContent=project.title;
@@ -711,6 +787,15 @@
     addEventListener('scroll',onScroll,{passive:true});onScroll();
     backTop.addEventListener('click',()=>scrollTo({top:0,behavior:'smooth'}));
     applyLanguage(currentLang);
+    trackPortfolioEvent('page_view','portfolio_page_view',{label:document.title});
+    const seenSections=new Set();
+    const sectionObserver=new IntersectionObserver(entries=>entries.forEach(entry=>{
+      if(entry.isIntersecting&&!seenSections.has(entry.target.id)){
+        seenSections.add(entry.target.id);
+        trackPortfolioEvent('section_view','section_'+entry.target.id,{sectionId:entry.target.id,label:entry.target.id});
+      }
+    }),{threshold:.15});
+    document.querySelectorAll('main section[id]').forEach(section=>sectionObserver.observe(section));
     document.getElementById('year').textContent=new Date().getFullYear();
   </script>
 </body>
