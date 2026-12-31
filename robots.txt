@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://ahmadfathi561-collab.github.io/ahmedfathy-portfolio/sitemap.xml
